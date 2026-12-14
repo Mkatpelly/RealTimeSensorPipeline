@@ -7,7 +7,6 @@ from common import Config, LIMITS
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("stream")
 cfg = Config()
-
 PKGS = "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1"
 SCHEMA = T.StructType([
     T.StructField("machine_id", T.StringType()),
@@ -16,6 +15,8 @@ SCHEMA = T.StructType([
     T.StructField("event_time", T.StringType()),
 ])
 
+
+
 spark = (SparkSession.builder.appName("sensor-stream")
          .config("spark.jars.packages", PKGS)
          .config("spark.sql.shuffle.partitions", "8")
@@ -23,7 +24,9 @@ spark = (SparkSession.builder.appName("sensor-stream")
 spark.sparkContext.setLogLevel("WARN")
 
 raw = (spark.readStream.format("kafka")
+       
        .option("kafka.bootstrap.servers", cfg.bootstrap)
+       
        .option("subscribe", cfg.topic_raw)
        .option("startingOffsets", "earliest")
        .option("failOnDataLoss", "false")
