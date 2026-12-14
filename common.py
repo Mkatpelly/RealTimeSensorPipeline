@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from dotenv import load_dotenv
 
 load_dotenv()
-
 LIMITS = {
     "temperature": (-50.0, 250.0),
     "vibration": (0.0, 100.0),
