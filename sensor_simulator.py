@@ -2,10 +2,8 @@ import json, logging, random, time
 from datetime import datetime, timedelta, timezone
 from confluent_kafka import Producer
 from common import Config
-
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("simulator")
-
 BASE = {"temperature": 70.0, "vibration": 5.0, "pressure": 100.0}
 NOISE = {"temperature": 1.0, "vibration": 0.3, "pressure": 2.0}
 SPIKE = {"temperature": 60.0, "vibration": 40.0, "pressure": 250.0}
