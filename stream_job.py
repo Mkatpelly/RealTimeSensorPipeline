@@ -15,8 +15,6 @@ SCHEMA = T.StructType([
     T.StructField("event_time", T.StringType()),
 ])
 
-
-
 spark = (SparkSession.builder.appName("sensor-stream")
          .config("spark.jars.packages", PKGS)
          .config("spark.sql.shuffle.partitions", "8")
