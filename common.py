@@ -15,8 +15,11 @@ THRESHOLDS = {"temperature": 120.0, "vibration": 40.0, "pressure": 300.0}
 @dataclass(frozen=True)
 class Config:
     bootstrap: str = os.getenv("KAFKA_BOOTSTRAP", "localhost:29092")
+    
     topic_raw: str = os.getenv("TOPIC_RAW", "sensor.raw")
+    
     topic_dlq: str = os.getenv("TOPIC_DLQ", "sensor.deadletter")
+    
     db_host: str = os.getenv("DB_HOST", "localhost")
     db_port: int = int(os.getenv("DB_PORT", "5432"))
     db_user: str = os.getenv("DB_USER", "sensor")
