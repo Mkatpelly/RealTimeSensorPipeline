@@ -21,7 +21,6 @@ class Machine:
             v += SPIKE[sensor]
         return round(v, 3)
 
-
 def make_message(m: Machine, sensor: str) -> str:
     now = datetime.now(timezone.utc)
     r = random.random()
@@ -36,7 +35,6 @@ def make_message(m: Machine, sensor: str) -> str:
     elif 0.04 <= r < 0.045:
         return "{not valid json"
     return json.dumps(rec)
-
 
 def main() -> None:
     cfg = Config()
