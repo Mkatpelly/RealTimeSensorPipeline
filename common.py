@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass
 from dotenv import load_dotenv
 
+
 load_dotenv()
 LIMITS = {
     "temperature": (-50.0, 250.0),
