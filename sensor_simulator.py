@@ -9,6 +9,7 @@ NOISE = {"temperature": 1.0, "vibration": 0.3, "pressure": 2.0}
 SPIKE = {"temperature": 60.0, "vibration": 40.0, "pressure": 250.0}
 
 
+
 class Machine:
     def __init__(self, idx: int):
         self.id = f"M{idx:04d}"
