@@ -4,6 +4,7 @@ from psycopg2.extras import execute_values
 from pyspark.sql import SparkSession, functions as F, types as T
 from common import Config, LIMITS
 
+
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("stream")
 cfg = Config()
