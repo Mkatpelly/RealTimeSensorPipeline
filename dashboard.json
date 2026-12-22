@@ -1,1 +1,44 @@
-
+{
+  "title": "Factory Sensor Pipeline",
+  "uid": "sensor-pipeline",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "templating": {"list": [{
+    "name": "machine", "type": "query", "datasource": {"type": "postgres", "uid": "timescale"},
+    "query": "SELECT DISTINCT machine_id FROM sensor_metrics_1m ORDER BY 1",
+    "refresh": 2, "current": {}
+  }]},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Avg value per sensor (1m) - $machine",
+     "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+     "datasource": {"type": "postgres", "uid": "timescale"},
+     "targets": [{"refId": "A", "format": "time_series", "rawQuery": true,
+       "rawSql": "SELECT window_start AS time, sensor_type AS metric, avg_value FROM sensor_metrics_1m WHERE machine_id = '$machine' AND $__timeFilter(window_start) ORDER BY 1"}]},
+    {"id": 2, "type": "stat", "title": "Anomalies (selected range)",
+     "gridPos": {"x": 12, "y": 0, "w": 4, "h": 8},
+     "datasource": {"type": "postgres", "uid": "timescale"},
+     "targets": [{"refId": "A", "format": "table", "rawQuery": true,
+       "rawSql": "SELECT count(*) AS anomalies FROM anomalies WHERE $__timeFilter(event_time)"}]},
+    {"id": 3, "type": "table", "title": "Recent anomalies",
+     "gridPos": {"x": 16, "y": 0, "w": 8, "h": 8},
+     "datasource": {"type": "postgres", "uid": "timescale"},
+     "targets": [{"refId": "A", "format": "table", "rawQuery": true,
+       "rawSql": "SELECT event_time, machine_id, sensor_type, value, reason FROM anomalies WHERE $__timeFilter(event_time) ORDER BY event_time DESC LIMIT 50"}]},
+    {"id": 4, "type": "timeseries", "title": "Throughput (valid records/sec)",
+     "gridPos": {"x": 0, "y": 8, "w": 8, "h": 8},
+     "datasource": {"type": "postgres", "uid": "timescale"},
+     "targets": [{"refId": "A", "format": "time_series", "rawQuery": true,
+       "rawSql": "SELECT $__timeGroupAlias(batch_time, '10s'), sum(records)/10.0 AS records_per_sec FROM pipeline_health WHERE source='valid' AND $__timeFilter(batch_time) GROUP BY 1 ORDER BY 1"}]},
+    {"id": 5, "type": "timeseries", "title": "Dead-letter records",
+     "gridPos": {"x": 8, "y": 8, "w": 8, "h": 8},
+     "datasource": {"type": "postgres", "uid": "timescale"},
+     "targets": [{"refId": "A", "format": "time_series", "rawQuery": true,
+       "rawSql": "SELECT $__timeGroupAlias(batch_time, '10s'), sum(records) AS dead_letters FROM pipeline_health WHERE source='dead_letter' AND $__timeFilter(batch_time) GROUP BY 1 ORDER BY 1"}]},
+    {"id": 6, "type": "timeseries", "title": "Avg latency (sec)",
+     "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
+     "datasource": {"type": "postgres", "uid": "timescale"},
+     "targets": [{"refId": "A", "format": "time_series", "rawQuery": true,
+       "rawSql": "SELECT $__timeGroupAlias(batch_time, '10s'), avg(avg_latency_sec) AS latency_sec FROM pipeline_health WHERE source='valid' AND $__timeFilter(batch_time) GROUP BY 1 ORDER BY 1"}]}
+  ]
+}
