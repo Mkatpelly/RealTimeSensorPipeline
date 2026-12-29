@@ -1,5 +1,6 @@
 '''Prints README-ready metrics from TimescaleDB for the last N minutes.'''
 import argparse
+from contextlib import closing
 
 import psycopg2
 
@@ -15,10 +16,10 @@ def main() -> None:
     args = ap.parse_args()
 
     c = Config()
-    conn = psycopg2.connect(host=c.db_host, port=c.db_port, user=c.db_user,
-                            password=c.db_password, dbname=c.db_name)
     iv = f'{args.minutes} minutes'
-    with conn, conn.cursor() as cur:
+    with closing(psycopg2.connect(host=c.db_host, port=c.db_port, user=c.db_user,
+                                  password=c.db_password, dbname=c.db_name)) as conn, \
+            conn, conn.cursor() as cur:
         cur.execute('''SELECT coalesce(sum(records),0),
                               extract(epoch FROM max(batch_time) - min(batch_time))
                        FROM pipeline_health

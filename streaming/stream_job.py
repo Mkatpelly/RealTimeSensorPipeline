@@ -1,5 +1,6 @@
 '''Kafka -> Spark Structured Streaming -> TimescaleDB, with dead-letter routing.'''
 import logging
+from contextlib import closing
 from datetime import datetime, timezone
 
 import psycopg2
@@ -70,7 +71,7 @@ def write_readings_and_anomalies(df: DataFrame, batch_id: int) -> None:
     now = datetime.now(timezone.utc)
     latencies = [(now - (r[3] if r[3].tzinfo else r[3].replace(tzinfo=timezone.utc))
                   ).total_seconds() for r in rows]
-    with get_conn() as conn, conn.cursor() as cur:
+    with closing(get_conn()) as conn, conn, conn.cursor() as cur:
         cur.execute('''CREATE TEMP TABLE b (machine_id text, sensor_type text,
                        value double precision, event_time timestamptz) ON COMMIT DROP''')
         execute_values(cur, 'INSERT INTO b VALUES %s', rows, page_size=2000)
@@ -110,7 +111,7 @@ def write_metrics(df: DataFrame, batch_id: int) -> None:
             for r in df.collect()]
     if not rows:
         return
-    with get_conn() as conn, conn.cursor() as cur:
+    with closing(get_conn()) as conn, conn, conn.cursor() as cur:
         execute_values(cur, '''
             INSERT INTO sensor_metrics_1m
               (machine_id, sensor_type, window_start, avg_value, min_value, max_value, cnt)
@@ -123,7 +124,7 @@ def write_metrics(df: DataFrame, batch_id: int) -> None:
 def record_dead_letters(df: DataFrame, batch_id: int) -> None:
     n = df.count()
     if n:
-        with get_conn() as conn, conn.cursor() as cur:
+        with closing(get_conn()) as conn, conn, conn.cursor() as cur:
             cur.execute("INSERT INTO pipeline_health (source, records) VALUES ('dead_letter', %s)",
                         (n,))
 

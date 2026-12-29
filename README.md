@@ -30,10 +30,10 @@ flowchart LR
 
 | Component | Role | Version |
 |---|---|---|
-| Apache Kafka (KRaft, no Zookeeper) | Message broker | 3.7 |
-| Spark Structured Streaming (PySpark) | Validation, windowing, anomaly detection | 3.5 |
-| TimescaleDB (PostgreSQL 16) | Time-series storage | latest-pg16 |
-| Grafana | Dashboards, provisioned from files | latest |
+| Apache Kafka (KRaft, no Zookeeper) | Message broker | 3.7.0 |
+| Spark Structured Streaming (PySpark) | Validation, windowing, anomaly detection | 3.5.1 |
+| TimescaleDB (PostgreSQL 16) | Time-series storage | 2.32.3 |
+| Grafana | Dashboards, provisioned from files | 11.3.0 |
 | Python | Simulator, streaming job, tests | 3.11+ |
 
 ## Quick start
@@ -82,21 +82,22 @@ Stop everything with `make down`. Add `-v` to `docker compose down` to delete st
 ## Design decisions
 
 - **Kafka (KRaft):** decouples producers from processing and allows replay. Messages are keyed by machine so each machine's readings stay ordered within a partition.
-- **Event time with a 2-minute watermark:** late events are placed in the correct window while Spark's state stays bounded. Events later than the watermark are dropped from aggregates by design.
+- **Event time with a 2-minute watermark:** late events are placed in the correct window while Spark's state stays bounded. Events later than the watermark are dropped from the windowed aggregates by design.
 - **Dead-letter topic:** rejected records are kept with the original payload and a timestamp instead of being silently dropped.
 - **Idempotent writes:** Spark checkpoints give at-least-once delivery. Primary keys with `ON CONFLICT` writes make replays safe, so a restart cannot create duplicate rows.
-- **Anomaly rules:** a reading is flagged when its absolute z-score exceeds 3 against the previous 10 minutes (minimum 30 samples), or when it crosses a fixed threshold for its sensor type.
+- **Anomaly rules:** a reading is flagged when its absolute z-score exceeds 3 against the previous 10 minutes (minimum 30 samples), or when it crosses a fixed threshold for its sensor type. Detection runs only on the current batch, using a temp table.
 - **Pure logic in `common.py`:** validation and anomaly functions have no Spark or Kafka dependency, so they are unit-tested without infrastructure.
 
 ## Simulated faults
 
-Each machine sends one message per sensor per second. The simulator injects problems a real pipeline must handle:
+Each machine sends one message per sensor per second. The simulator injects problems a real pipeline must handle. Lateness and faults are drawn independently:
 
 | Behavior | Approx. rate | What it exercises |
 |---|---|---|
 | Slow drift | Always on | Moving baselines |
 | Spikes | 0.2% of readings | Anomaly detection |
-| Late events (30-90 s old) | 2% | Event time and watermarks |
+| Late events (30-90 s old) | 2% | Event time inside the watermark |
+| Very late events (3-5 min old) | 0.5% | Watermark dropping data from aggregates |
 | Missing fields | 1% | Validation and dead-letter topic |
 | Impossible values | 1% | Range checks |
 | Malformed JSON | 0.5% | Parsing failures |
@@ -116,7 +117,7 @@ Benchmarks and fault-tolerance tests are in progress. This section will report m
 | Throughput | 100 / 500 / 1,000 simulated machines | Pending |
 | End-to-end latency (p50 / p95) | Same runs, on-time events only | Pending |
 | Dead-letter handling | Injected malformed, missing-field and out-of-range records | Pending |
-| Late-data handling | 2-minute watermark, late events up to 90 s old | Pending |
+| Late-data handling | 2-minute watermark, events 30-90 s and 3-5 min late | Pending |
 | Restart recovery | Kill Spark mid-stream, restart from checkpoint | Pending |
 
 ## Known limitations
@@ -124,6 +125,7 @@ Benchmarks and fault-tolerance tests are in progress. This section will report m
 - Batch writes use `collect()` on the Spark driver, which will cap throughput at high rates. Moving to JDBC batch writes or `COPY` is the next optimization.
 - Single-node Kafka and a single Python producer process; no Schema Registry yet.
 - The dead-letter topic is at-least-once, so a restart can produce duplicate dead-letter messages.
+- Very late events are excluded from the 1-minute aggregates but still stored as raw readings.
 - Runs locally in Docker only; no cloud deployment.
 
 ## Roadmap

@@ -17,7 +17,10 @@ BASE = {'temperature': 70.0, 'vibration': 5.0, 'pressure': 100.0}
 NOISE = {'temperature': 1.0, 'vibration': 0.3, 'pressure': 2.0}
 SPIKE = {'temperature': 60.0, 'vibration': 40.0, 'pressure': 250.0}
 
-P_LATE, P_MISSING, P_BAD_VALUE, P_BAD_JSON = 0.02, 0.01, 0.01, 0.005
+# Lateness and faults are drawn independently.
+P_VERY_LATE = 0.005   # 3-5 minutes old: beyond the 2-minute watermark
+P_LATE = 0.02         # 30-90 seconds old: within the watermark
+P_MISSING, P_BAD_VALUE, P_BAD_JSON = 0.01, 0.01, 0.005
 P_SPIKE = 0.002
 
 
@@ -37,20 +40,25 @@ class Machine:
 def make_message(machine: Machine, sensor: str) -> str:
     '''Build one JSON message, occasionally late or malformed on purpose.'''
     ts = datetime.now(timezone.utc)
-    r = random.random()
-    if r < P_LATE:
+    lateness = random.random()
+    if lateness < P_VERY_LATE:
+        ts -= timedelta(seconds=random.randint(180, 300))
+    elif lateness < P_VERY_LATE + P_LATE:
         ts -= timedelta(seconds=random.randint(30, 90))
+
     rec = {
         'machine_id': machine.id,
         'sensor_type': sensor,
         'value': machine.reading(sensor),
         'event_time': ts.isoformat(),
     }
-    if P_LATE <= r < P_LATE + P_MISSING:
+
+    fault = random.random()
+    if fault < P_MISSING:
         rec.pop(random.choice(['machine_id', 'value', 'event_time']))
-    elif r < P_LATE + P_MISSING + P_BAD_VALUE:
+    elif fault < P_MISSING + P_BAD_VALUE:
         rec['value'] = 99999
-    elif r < P_LATE + P_MISSING + P_BAD_VALUE + P_BAD_JSON:
+    elif fault < P_MISSING + P_BAD_VALUE + P_BAD_JSON:
         return '{not valid json'
     return json.dumps(rec)
 
@@ -82,6 +90,7 @@ def main() -> None:
             log.info('sent %d messages', sent)
         time.sleep(max(0.0, 1 - elapsed))
     producer.flush()
+    log.info('done: %d messages sent', sent)
 
 
 if __name__ == '__main__':

@@ -32,7 +32,7 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic ${TOPIC_DLQ} --partitions 1 --replication-factor 1
 
   timescaledb:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.32.3-pg16
     ports: ["5432:5432"]
     environment:
       POSTGRES_USER: ${DB_USER}
@@ -43,7 +43,7 @@ services:
       - tsdata:/var/lib/postgresql/data
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.3.0
     ports: ["3000:3000"]
     depends_on: [timescaledb]
     environment:
