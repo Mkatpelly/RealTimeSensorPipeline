@@ -1,60 +1,142 @@
 # Real-Time Factory Sensor Pipeline
 
 ![CI](https://github.com/Mkatpelly/RealTimeSensorPipeline/actions/workflows/ci.yml/badge.svg)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-A streaming pipeline for simulated factory equipment. Machines publish temperature, vibration and pressure readings to Kafka. Spark Structured Streaming validates them, aggregates them in 1-minute event-time windows, flags anomalies, and writes idempotently to TimescaleDB. Grafana shows live data and pipeline health. Invalid records go to a dead-letter topic.
+A streaming data pipeline for simulated factory equipment. Machines publish temperature, vibration and pressure readings to Kafka. Spark Structured Streaming validates them, aggregates them in 1-minute event-time windows, flags anomalies, and writes idempotently to TimescaleDB. Grafana shows live sensor values and pipeline health. Invalid records are routed to a dead-letter topic.
+
+## What it demonstrates
+
+- Event-time processing with watermarks and 1-minute tumbling windows
+- Validation with a dead-letter topic for malformed, incomplete and out-of-range records
+- Idempotent, restart-safe writes to TimescaleDB (primary keys plus upserts)
+- Anomaly detection with a z-score rule and fixed per-sensor thresholds
+- A provisioned Grafana dashboard covering sensor values, anomalies, throughput, dead letters and latency
+- Unit tests and CI on every push
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  A[Python simulator] --> B[Kafka sensor.raw]
+  A[Python sensor simulator] --> B[Kafka: sensor.raw]
   B --> C[Spark Structured Streaming]
-  C -->|valid| D[(TimescaleDB)]
-  C -->|invalid| E[Kafka sensor.deadletter]
-  D --> F[Grafana]
+  C -->|valid readings| D[(TimescaleDB)]
+  C -->|invalid records| E[Kafka: sensor.deadletter]
+  D --> F[Grafana dashboard]
 ```
+
+## Tech stack
+
+| Component | Role | Version |
+|---|---|---|
+| Apache Kafka (KRaft, no Zookeeper) | Message broker | 3.7 |
+| Spark Structured Streaming (PySpark) | Validation, windowing, anomaly detection | 3.5 |
+| TimescaleDB (PostgreSQL 16) | Time-series storage | latest-pg16 |
+| Grafana | Dashboards, provisioned from files | latest |
+| Python | Simulator, streaming job, tests | 3.11+ |
 
 ## Quick start
 
-Needs Docker Desktop, Python 3.11+ and Java 11 or 17 (for PySpark).
+Requires Docker Desktop, Python 3.11+ and Java 11 or 17 (for PySpark).
 
 ```bash
-cp .env.example .env            # then change DB_PASSWORD
+cp .env.example .env              # then change DB_PASSWORD
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-pytest -q
-docker compose up -d
-python -m producer.sensor_simulator --machines 100     # terminal 1
-python -m streaming.stream_job                         # terminal 2
+make test                         # unit tests
+make up                           # Kafka, TimescaleDB, Grafana
+make producer                     # terminal 1: simulate 100 machines
+make stream                       # terminal 2: start the Spark job
 ```
 
-Open Grafana at http://localhost:3000 and select the Factory Sensor Pipeline dashboard.
+Open Grafana at http://localhost:3000 and select the Factory Sensor Pipeline dashboard. The first Spark run downloads the Kafka connector, and metrics windows appear after about 3 minutes.
 
-## Simulated data
+Stop everything with `make down`. Add `-v` to `docker compose down` to delete stored data.
 
-Each machine sends one message per sensor per second. The simulator injects slow drift, rare spikes, late events (30-90 seconds old), missing fields, impossible values and malformed JSON, so every handling path gets exercised.
+## Project layout
+
+```
+.
+├── docker-compose.yml          Kafka, TimescaleDB, Grafana
+├── common.py                   Config, validation and anomaly logic
+├── producer/                   Sensor simulator
+├── streaming/                  Spark Structured Streaming job
+├── db/init.sql                 Tables and hypertables
+├── grafana/                    Dashboard JSON and provisioning
+├── scripts/collect_metrics.py  Prints benchmark metrics from the database
+├── tests/                      pytest suite
+├── docs/                       Load-test and reliability-test write-ups
+└── .github/workflows/ci.yml    Tests on every push
+```
+
+## Data model
+
+| Table | Contents |
+|---|---|
+| `sensor_readings` | Raw valid readings (hypertable, key: machine, sensor, event time) |
+| `sensor_metrics_1m` | 1-minute avg, min, max and count per machine and sensor |
+| `anomalies` | Flagged readings with the reason (`zscore` or `threshold`) |
+| `pipeline_health` | Per-batch record counts and latency, used by the health panels |
 
 ## Design decisions
 
-- **Kafka (KRaft):** decouples producers from processing and allows replay. Messages are keyed by machine.
-- **Event time with a 2-minute watermark:** late events land in the right window while state stays bounded.
-- **Dead-letter topic:** malformed JSON, missing fields and out-of-range values are rejected explicitly instead of dropped.
-- **Idempotent writes:** Spark checkpoints give at-least-once delivery. Primary keys with ON CONFLICT writes make replays safe, so a restart cannot create duplicate rows.
-- **Anomalies:** a reading is flagged when |z-score| > 3 against the previous 10 minutes (at least 30 samples) or when it crosses a fixed per-sensor threshold.
+- **Kafka (KRaft):** decouples producers from processing and allows replay. Messages are keyed by machine so each machine's readings stay ordered within a partition.
+- **Event time with a 2-minute watermark:** late events are placed in the correct window while Spark's state stays bounded. Events later than the watermark are dropped from aggregates by design.
+- **Dead-letter topic:** rejected records are kept with the original payload and a timestamp instead of being silently dropped.
+- **Idempotent writes:** Spark checkpoints give at-least-once delivery. Primary keys with `ON CONFLICT` writes make replays safe, so a restart cannot create duplicate rows.
+- **Anomaly rules:** a reading is flagged when its absolute z-score exceeds 3 against the previous 10 minutes (minimum 30 samples), or when it crosses a fixed threshold for its sensor type.
+- **Pure logic in `common.py`:** validation and anomaly functions have no Spark or Kafka dependency, so they are unit-tested without infrastructure.
+
+## Simulated faults
+
+Each machine sends one message per sensor per second. The simulator injects problems a real pipeline must handle:
+
+| Behavior | Approx. rate | What it exercises |
+|---|---|---|
+| Slow drift | Always on | Moving baselines |
+| Spikes | 0.2% of readings | Anomaly detection |
+| Late events (30-90 s old) | 2% | Event time and watermarks |
+| Missing fields | 1% | Validation and dead-letter topic |
+| Impossible values | 1% | Range checks |
+| Malformed JSON | 0.5% | Parsing failures |
+
+## Testing
+
+- `make test` runs the pytest suite: validation rules, anomaly logic and simulator output format.
+- `python -m scripts.collect_metrics --machines 100 --minutes 5` prints throughput, latency percentiles, dead-letter count and duplicate count from the database.
+- Method and result tables: [docs/load-test.md](docs/load-test.md) and [docs/reliability-test.md](docs/reliability-test.md).
 
 ## Results
 
-Status: measurements pending. The load test, restart test and dashboard screenshot will be added here.
+Benchmarks and fault-tolerance tests are in progress. This section will report measured results from a local Docker setup.
 
-| Machines | Events/sec | Latency p95 | Notes |
-|---|---|---|---|
-| 100 | TBD | TBD | |
-| 1,000 | TBD | TBD | |
+| Test | Setup | Result |
+|---|---|---|
+| Throughput | 100 / 500 / 1,000 simulated machines | Pending |
+| End-to-end latency (p50 / p95) | Same runs, on-time events only | Pending |
+| Dead-letter handling | Injected malformed, missing-field and out-of-range records | Pending |
+| Late-data handling | 2-minute watermark, late events up to 90 s old | Pending |
+| Restart recovery | Kill Spark mid-stream, restart from checkpoint | Pending |
+
+## Known limitations
+
+- Batch writes use `collect()` on the Spark driver, which will cap throughput at high rates. Moving to JDBC batch writes or `COPY` is the next optimization.
+- Single-node Kafka and a single Python producer process; no Schema Registry yet.
+- The dead-letter topic is at-least-once, so a restart can produce duplicate dead-letter messages.
+- Runs locally in Docker only; no cloud deployment.
 
 ## Roadmap
 
 - [x] Docker Compose stack and database schema
 - [x] Sensor simulator with late and malformed events
 - [x] Spark job: validation, dead-letter topic, windows, idempotent writes
-- [x] Anomaly detection and Grafana dashboard
-- [ ] Restart test and load test with measured results
+- [x] Anomaly detection and provisioned Grafana dashboard
+- [x] Unit tests and GitHub Actions CI
+- [ ] Load test and restart test with measured results
+- [ ] Dashboard screenshot
 - [ ] Schema Registry, Kubernetes, cloud deployment
+
+## License
+
+MIT. See [LICENSE](LICENSE).
